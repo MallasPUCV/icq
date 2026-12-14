@@ -36,15 +36,122 @@ document.addEventListener("DOMContentLoaded", () => {
     );
 
     // =========================================================
+    // ===== ESTADO TEMPORAL DEL MODO EDICIÓN ==================
+    // =========================================================
+
+    let editMode = false;
+    let editBaseApproved = null;
+    let editApproved = null;
+    let unlockProvisionalCourses = false;
+
+    function getActiveApproved() {
+        return editMode ? editApproved : approved;
+    }
+
+    // =========================================================
+    // ===== BOTÓN MODO EDICIÓN, SWITCH Y DESCARGA =============
+    // =========================================================
+
+    const editButtonContainer = document.createElement("div");
+    editButtonContainer.id = "edit-mode-container";
+
+    const editButton = document.createElement("button");
+    editButton.id = "edit-mode-button";
+    editButton.type = "button";
+    editButton.className = "edit-mode-button";
+    editButton.textContent = "Activar modo edición";
+
+    editButtonContainer.appendChild(editButton);
+
+    // ===== SWITCH PARA DESBLOQUEAR RAMOS DURANTE LA EDICIÓN =====
+    const unlockCoursesContainer = document.createElement("div");
+    unlockCoursesContainer.id = "unlock-courses-container";
+    unlockCoursesContainer.style.display = "none";
+
+    const unlockCoursesLabel = document.createElement("span");
+    unlockCoursesLabel.textContent = "Desbloquear ramos";
+
+    const unlockCoursesSwitch = document.createElement("label");
+    unlockCoursesSwitch.className = "unlock-courses-switch";
+
+    const unlockCoursesInput = document.createElement("input");
+    unlockCoursesInput.type = "checkbox";
+    unlockCoursesInput.setAttribute("aria-label", "Desbloquear ramos");
+
+    const unlockCoursesSlider = document.createElement("span");
+    unlockCoursesSlider.className = "unlock-courses-slider";
+
+    unlockCoursesSwitch.appendChild(unlockCoursesInput);
+    unlockCoursesSwitch.appendChild(unlockCoursesSlider);
+    unlockCoursesContainer.appendChild(unlockCoursesLabel);
+    unlockCoursesContainer.appendChild(unlockCoursesSwitch);
+    editButtonContainer.appendChild(unlockCoursesContainer);
+
+    // ===== BOTÓN DESCARGAR ESTADO DE LA MALLA =====
+    // Queda debajo del modo edición y, al activarlo, debajo del switch.
+    const downloadButton = document.createElement("button");
+    downloadButton.id = "download-status-button";
+    downloadButton.type = "button";
+    downloadButton.className = "download-status-button";
+    downloadButton.textContent = "Descargar estado de la malla";
+    editButtonContainer.appendChild(downloadButton);
+
+    // ===== EN CELULAR, LOS CONTROLES VAN AL FINAL (DESPUÉS DEL ÚLTIMO SEMESTRE) =====
+    // En computador quedan arriba a la derecha.
+    const mobileQuery = window.matchMedia("(max-width: 600px)");
+
+    function placeControls() {
+        if (mobileQuery.matches) {
+            document.body.append(editButtonContainer);
+        } else {
+            document.body.prepend(editButtonContainer);
+        }
+    }
+
+    placeControls();
+    mobileQuery.addEventListener("change", placeControls);
+
+    unlockCoursesInput.addEventListener("change", () => {
+        unlockProvisionalCourses = unlockCoursesInput.checked;
+        render();
+    });
+
+    editButton.addEventListener("click", () => {
+        if (editMode) {
+            // Descartar los cambios temporales y volver a los ramos guardados.
+            editMode = false;
+            editBaseApproved = null;
+            editApproved = null;
+            unlockProvisionalCourses = false;
+            unlockCoursesInput.checked = false;
+            unlockCoursesContainer.style.display = "none";
+            editButton.textContent = "Activar modo edición";
+            editButton.classList.remove("active");
+        } else {
+            // La edición comienza con una copia de los ramos aprobados actuales.
+            editMode = true;
+            editBaseApproved = new Set(approved);
+            editApproved = [...approved];
+            unlockProvisionalCourses = false;
+            unlockCoursesInput.checked = false;
+            unlockCoursesContainer.style.display = "flex";
+            editButton.textContent = "Salir del modo edición";
+            editButton.classList.add("active");
+        }
+
+        render();
+    });
+
+    // =========================================================
     // ===== CRÉDITOS ==========================================
     // =========================================================
 
-    function calculateApprovedCredits() {
+    function calculateApprovedCredits(courseList = getActiveApproved()) {
         let total = 0;
 
         for (let sem in semesters) {
             semesters[sem].forEach(course => {
-                if (approved.includes(course.code)) {
+                if (courseList.includes(course.code)) {
                     total += Number(course.credits) || 0;
                 }
             });
@@ -69,18 +176,47 @@ document.addEventListener("DOMContentLoaded", () => {
     // ===== VALIDAR PRERREQUISITOS ============================
     // =========================================================
 
+    // Con el modo edición activo y el switch "Desbloquear ramos" apagado,
+    // solo cuentan los ramos que ya estaban aprobados al entrar.
+    function countsOnlyBaseApproved() {
+        return editMode && !unlockProvisionalCourses;
+    }
+
+    function isPrerequisiteApproved(code) {
+        const activeApproved = getActiveApproved();
+
+        if (countsOnlyBaseApproved()) {
+            return editBaseApproved.has(code) && activeApproved.includes(code);
+        }
+
+        // Con el switch encendido, también cuentan los ramos provisionales.
+        return activeApproved.includes(code);
+    }
+
+    // Créditos que cuentan para desbloquear ramos con créditos mínimos
+    // (misma regla que los prerrequisitos).
+    function creditsForUnlock() {
+        if (countsOnlyBaseApproved()) {
+            return calculateApprovedCredits(
+                getActiveApproved().filter(c => editBaseApproved.has(c))
+            );
+        }
+
+        return calculateApprovedCredits();
+    }
+
     function isUnlocked(course) {
 
         const prereqs = course.prereq || [];
 
         // Todos los prerrequisitos deben estar aprobados
         const prereqOk = prereqs.every(
-            prereq => approved.includes(prereq)
+            prereq => isPrerequisiteApproved(prereq)
         );
 
         // Créditos mínimos, si el ramo los requiere
         const creditsOk = course.minCredits
-            ? calculateApprovedCredits() >= course.minCredits
+            ? creditsForUnlock() >= course.minCredits
             : true;
 
         return prereqOk && creditsOk;
@@ -90,7 +226,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // ===== DESAPROBACIÓN EN CASCADA ==========================
     // =========================================================
 
-    function removeWithDependents(code) {
+    function removeWithDependentsFrom(courseList, code) {
 
         const toRemove = new Set([code]);
 
@@ -100,7 +236,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
             changed = false;
 
-            approved.forEach(c => {
+            courseList.forEach(c => {
 
                 const prereq =
                     courseMap[c]?.prereq || [];
@@ -115,9 +251,17 @@ document.addEventListener("DOMContentLoaded", () => {
             });
         }
 
-        approved = approved.filter(
+        return courseList.filter(
             c => !toRemove.has(c)
         );
+    }
+
+    function removeWithDependents(code) {
+        if (editMode) {
+            editApproved = removeWithDependentsFrom(editApproved, code);
+        } else {
+            approved = removeWithDependentsFrom(approved, code);
+        }
     }
 
     // =========================================================
@@ -133,7 +277,7 @@ document.addEventListener("DOMContentLoaded", () => {
             calculateTotalCredits();
 
         const approvedCourses =
-            approved.length;
+            getActiveApproved().length;
 
         const totalCourses =
             allCourses.length;
@@ -167,6 +311,8 @@ document.addEventListener("DOMContentLoaded", () => {
     function render() {
 
         grid.innerHTML = "";
+
+        const activeApproved = getActiveApproved();
 
         for (let sem = 1; sem <= 11; sem++) {
 
@@ -257,9 +403,14 @@ document.addEventListener("DOMContentLoaded", () => {
                 const unlocked =
                     isUnlocked(course);
 
-                if (approved.includes(course.code)) {
+                if (activeApproved.includes(course.code)) {
 
                     div.classList.add("approved");
+
+                    // Los ramos agregados durante la edición llevan línea azul.
+                    if (editMode && !editBaseApproved.has(course.code)) {
+                        div.classList.add("provisional");
+                    }
 
                 } else if (unlocked) {
 
@@ -354,7 +505,7 @@ if (prereqs.length > 0) {
                     courseMap[req];
 
                 const isApproved =
-                    approved.includes(req);
+                    isPrerequisiteApproved(req);
 
                 if (isApproved) {
 
@@ -405,7 +556,7 @@ if (prereqs.length > 0) {
 
                 if (
                     unlocked ||
-                    approved.includes(course.code)
+                    activeApproved.includes(course.code)
                 ) {
 
                     div.addEventListener(
@@ -413,7 +564,7 @@ if (prereqs.length > 0) {
                         () => {
 
                             if (
-                                approved.includes(
+                                getActiveApproved().includes(
                                     course.code
                                 )
                             ) {
@@ -424,17 +575,20 @@ if (prereqs.length > 0) {
 
                             } else {
 
-                                approved.push(
+                                getActiveApproved().push(
                                     course.code
                                 );
                             }
 
-                            localStorage.setItem(
-                                STORAGE_KEY,
-                                JSON.stringify(
-                                    approved
-                                )
-                            );
+                            // En modo edición nunca se guarda.
+                            if (!editMode) {
+                                localStorage.setItem(
+                                    STORAGE_KEY,
+                                    JSON.stringify(
+                                        approved
+                                    )
+                                );
+                            }
 
                             render();
                         }
@@ -449,6 +603,122 @@ if (prereqs.length > 0) {
 
         updateProgress();
     }
+
+    // =========================================================
+    // ===== GENERAR Y DESCARGAR ESTADO DE LA MALLA ============
+    // =========================================================
+
+    function formatCourse(course) {
+        return `${course.code} - ${course.name} (${course.credits} créditos)`;
+    }
+
+    function buildStatusReport() {
+        const activeApproved = getActiveApproved();
+        const aprobados = [];
+        const pendientes = [];
+        const desbloqueados = [];
+        const bloqueados = [];
+
+        for (let sem = 1; sem <= 11; sem++) {
+            if (!semesters[sem]) continue;
+            semesters[sem].forEach(course => {
+                const entry = { sem, course };
+                if (activeApproved.includes(course.code)) {
+                    aprobados.push(entry);
+                    return;
+                }
+                pendientes.push(entry);
+                if (isUnlocked(course)) {
+                    desbloqueados.push(entry);
+                } else {
+                    bloqueados.push(entry);
+                }
+            });
+        }
+
+        const now = new Date();
+        const fecha = now.toLocaleString("es-CL");
+        const lines = [];
+        const section = (title, list, extra) => {
+            lines.push("");
+            lines.push(`== ${title} (${list.length}) ==`);
+            if (list.length === 0) {
+                lines.push("  (ninguno)");
+                return;
+            }
+            let lastSem = null;
+            list.forEach(({ sem, course }) => {
+                if (sem !== lastSem) {
+                    lines.push(`  Semestre ${sem}:`);
+                    lastSem = sem;
+                }
+                lines.push(`    - ${formatCourse(course)}${extra ? extra(course) : ""}`);
+            });
+        };
+
+        lines.push("ESTADO DE LA MALLA - INGENIERÍA CIVIL QUÍMICA (icq)");
+        lines.push(`Generado: ${fecha}`);
+        if (editMode) {
+            lines.push("OJO: generado en MODO EDICIÓN (incluye ramos marcados provisionalmente).");
+        }
+        lines.push(`Créditos aprobados: ${calculateApprovedCredits()} / ${calculateTotalCredits()}`);
+        lines.push(`Ramos aprobados: ${aprobados.length} / ${allCourses.length}`);
+
+        lines.push("");
+        lines.push("== RESUMEN PARA ARMAR HORARIO (skill crear-horario) ==");
+        lines.push("Carrera: icq");
+        lines.push(`Aprobados (códigos): ${aprobados.map(e => e.course.code).join(",") || "(ninguno)"}`);
+        lines.push(`Desbloqueados sin aprobar (códigos): ${desbloqueados.map(e => e.course.code).join(",") || "(ninguno)"}`);
+
+        section("RAMOS APROBADOS", aprobados);
+        section("RAMOS QUE FALTAN POR APROBAR", pendientes);
+        section("RAMOS DESBLOQUEADOS (se pueden tomar)", desbloqueados);
+        section("RAMOS QUE FALTAN POR DESBLOQUEAR", bloqueados, course => {
+            const faltan = (course.prereq || []).filter(req => !isPrerequisiteApproved(req));
+            const extras = [];
+            if (faltan.length > 0) {
+                const textos = faltan.map(req =>
+                    activeApproved.includes(req)
+                        ? `${req} (marcado provisional; activa "Desbloquear ramos" para contarlo)`
+                        : req
+                );
+                extras.push(`falta: ${textos.join(", ")}`);
+            }
+            if (course.minCredits) {
+                const creditos = creditsForUnlock();
+                if (creditos < course.minCredits) {
+                    let texto = `falta: ${course.minCredits} créditos aprobados (tienes ${creditos})`;
+                    if (calculateApprovedCredits() >= course.minCredits) {
+                        texto += `; con los ramos provisionales llegas a ${calculateApprovedCredits()}, activa "Desbloquear ramos" para contarlos`;
+                    }
+                    extras.push(texto);
+                }
+            }
+            return extras.length > 0 ? `  [${extras.join("; ")}]` : "";
+        });
+
+        return lines.join("\n") + "\n";
+    }
+
+    downloadButton.addEventListener("click", () => {
+        const content = buildStatusReport();
+        const blob = new Blob(["\uFEFF" + content], { type: "text/plain;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const now = new Date();
+        const today = [
+            now.getFullYear(),
+            String(now.getMonth() + 1).padStart(2, "0"),
+            String(now.getDate()).padStart(2, "0")
+        ].join("-");
+
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `estado_malla_ICQ_${today}.txt`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+    });
 
     render();
 });
