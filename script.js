@@ -332,6 +332,49 @@ document.addEventListener("DOMContentLoaded", () => {
             title.textContent =
                 `S${sem}`;
 
+            title.classList.add("semester-title");
+
+            // Clic en el título: aprueba todos los ramos desbloqueados
+            // y sin aprobar del semestre; si no queda ninguno, desmarca
+            // los aprobados del semestre (con cascada).
+            title.addEventListener("click", () => {
+
+                const courses = semesters[sem];
+
+                const availableCourses = courses.filter(course =>
+                    isUnlocked(course) &&
+                    !getActiveApproved().includes(course.code)
+                );
+
+                if (availableCourses.length > 0) {
+
+                    availableCourses.forEach(course => {
+                        const currentApproved = getActiveApproved();
+                        if (!currentApproved.includes(course.code)) {
+                            currentApproved.push(course.code);
+                        }
+                    });
+
+                } else {
+
+                    courses.forEach(course => {
+                        if (getActiveApproved().includes(course.code)) {
+                            removeWithDependents(course.code);
+                        }
+                    });
+                }
+
+                // En modo edición nunca se guarda.
+                if (!editMode) {
+                    localStorage.setItem(
+                        STORAGE_KEY,
+                        JSON.stringify(approved)
+                    );
+                }
+
+                render();
+            });
+
             semDiv.appendChild(title);
 
             // =================================================
@@ -553,47 +596,42 @@ if (prereqs.length > 0) {
                 // =================================================
                 // ===== CLICK PARA APROBAR / DESAPROBAR ==========
                 // =================================================
+                // Funciona en todos los ramos, también los bloqueados.
 
-                if (
-                    unlocked ||
-                    activeApproved.includes(course.code)
-                ) {
+                div.addEventListener(
+                    "click",
+                    () => {
 
-                    div.addEventListener(
-                        "click",
-                        () => {
+                        if (
+                            getActiveApproved().includes(
+                                course.code
+                            )
+                        ) {
 
-                            if (
-                                getActiveApproved().includes(
-                                    course.code
-                                )
-                            ) {
+                            removeWithDependents(
+                                course.code
+                            );
 
-                                removeWithDependents(
-                                    course.code
-                                );
+                        } else {
 
-                            } else {
-
-                                getActiveApproved().push(
-                                    course.code
-                                );
-                            }
-
-                            // En modo edición nunca se guarda.
-                            if (!editMode) {
-                                localStorage.setItem(
-                                    STORAGE_KEY,
-                                    JSON.stringify(
-                                        approved
-                                    )
-                                );
-                            }
-
-                            render();
+                            getActiveApproved().push(
+                                course.code
+                            );
                         }
-                    );
-                }
+
+                        // En modo edición nunca se guarda.
+                        if (!editMode) {
+                            localStorage.setItem(
+                                STORAGE_KEY,
+                                JSON.stringify(
+                                    approved
+                                )
+                            );
+                        }
+
+                        render();
+                    }
+                );
 
                 semDiv.appendChild(div);
             });
