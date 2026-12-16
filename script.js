@@ -334,21 +334,20 @@ document.addEventListener("DOMContentLoaded", () => {
 
             title.classList.add("semester-title");
 
-            // Clic en el título: aprueba todos los ramos desbloqueados
-            // y sin aprobar del semestre; si no queda ninguno, desmarca
-            // los aprobados del semestre (con cascada).
+            // Clic en el título: si falta aprobar algún ramo del
+            // semestre (esté desbloqueado o no), aprueba el semestre
+            // completo; si ya están todos, los desmarca (con cascada).
             title.addEventListener("click", () => {
 
                 const courses = semesters[sem];
 
-                const availableCourses = courses.filter(course =>
-                    isUnlocked(course) &&
+                const pendingCourses = courses.filter(course =>
                     !getActiveApproved().includes(course.code)
                 );
 
-                if (availableCourses.length > 0) {
+                if (pendingCourses.length > 0) {
 
-                    availableCourses.forEach(course => {
+                    pendingCourses.forEach(course => {
                         const currentApproved = getActiveApproved();
                         if (!currentApproved.includes(course.code)) {
                             currentApproved.push(course.code);
